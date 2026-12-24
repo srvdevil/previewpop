@@ -2,6 +2,8 @@
 
 **macOS Quick Look for Linux.** Select any file in Nemo, press <kbd>Space</kbd>, and inspect it instantly in a clean floating window — without opening a heavy editor or browser. Press <kbd>Space</kbd> or <kbd>Esc</kbd> to close.
 
+![PreviewPop previewing a Markdown file](docs/screenshot.png)
+
 - **Native Spacebar preview in Nemo.** Uses a user-local `org.nemo.Preview` D-Bus service override — zero `sudo` required, `nemo-preview` stays untouched, and uninstalling restores it immediately.
 - **Rich native format support:**
   - **Images** (PNG, JPEG, WebP, SVG, BMP, TIFF, animated GIFs) with EXIF auto-orientation and smooth zoom (`+` / `-` / `0`).
@@ -41,7 +43,7 @@ Want to try it via right-click (`Quick Preview`) and CLI first without overridin
 
 ### Debian, Ubuntu, Linux Mint (`.deb`)
 
-Build locally with `./build-deb.sh` (or download from Releases), then:
+Download `previewpop_1.0.0_all.deb` from the [Releases](../../releases) page, then:
 
 ```bash
 sudo apt install ./previewpop_1.0.0_all.deb
