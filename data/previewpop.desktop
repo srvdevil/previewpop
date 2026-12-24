@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=PreviewPop
+GenericName=Quick File Preview
+Comment=macOS Quick Look-style floating file previewer for Linux
+Exec=previewpop %f
+Icon=previewpop
+Terminal=false
+NoDisplay=true
+Categories=Utility;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/svg+xml;application/pdf;text/plain;text/markdown;text/csv;application/json;application/zip;
+Keywords=preview;quick look;quicklook;spacebar;viewer;files;

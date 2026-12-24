@@ -1,0 +1,8 @@
+[Nemo Action]
+Name=Quick Preview
+Comment=Preview this item with PreviewPop
+Exec=previewpop %F
+Icon-Name=previewpop
+Selection=s
+Extensions=any;
+Quote=double

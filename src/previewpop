@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""PreviewPop: macOS Quick Look-style file previewer for Linux.
+
+Usage:
+  previewpop FILE              Preview a file or folder immediately
+  previewpop --dbus            Run as the org.nemo.Preview Spacebar D-Bus service
+  previewpop --theme dark|light|auto FILE
+  previewpop --version         Print version
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import sys
+
+# Locate previewpop_lib whether run from git checkout, ~/.local, or /usr
+_HERE = os.path.dirname(os.path.realpath(__file__))
+for _candidate in (
+    _HERE,
+    os.path.expanduser("~/.local/lib/previewpop"),
+    "/usr/lib/previewpop",
+):
+    if os.path.isdir(os.path.join(_candidate, "previewpop_lib")) and _candidate not in sys.path:
+        sys.path.insert(0, _candidate)
+
+from previewpop_lib import APP, DBUS_NAME, DBUS_PATH, VERSION
+from previewpop_lib.inspect_file import uri_to_path
+
+NEMO_PREVIEW_XML = f"""
+<node>
+  <interface name="{DBUS_NAME}">
+    <method name="ShowFile">
+      <arg type="s" direction="in" name="uri"/>
+      <arg type="i" direction="in" name="xid"/>
+      <arg type="b" direction="in" name="closeIfAlreadyShown"/>
+    </method>
+    <method name="Close"/>
+  </interface>
+</node>
+""".strip()
+
+CONFIG_FILE = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+    APP,
+    "config.json",
+)
+
+
+def load_config() -> dict[str, str]:
+    cfg = {"theme": "auto"}
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and data.get("theme") in ("auto", "dark", "light"):
+            cfg["theme"] = data["theme"]
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def run_standalone(target: str, theme: str) -> int:
+    path = uri_to_path(target)
+    if not path:
+        print(f"previewpop: unsupported URI or path: {target}", file=sys.stderr)
+        return 1
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+
+    from previewpop_lib.window import PreviewWindow
+
+    win = PreviewWindow(theme_pref=theme, on_closed=Gtk.main_quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda *_: (win.close_preview(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: (win.close_preview(), False)[1])
+    win.load_path(path)
+    Gtk.main()
+    return 0
+
+
+def run_dbus_service(theme: str) -> int:
+    """Serve org.nemo.Preview over session D-Bus so Spacebar in Nemo launches PreviewPop.
+
+    Exits cleanly when the preview window closes (0 MiB idle RAM).
+    """
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gio, GLib, Gtk
+
+    from previewpop_lib.window import PreviewWindow
+
+    win_ref: list[PreviewWindow | None] = [None]
+    reg_id: list[int] = [0]
+
+    def stop_app() -> None:
+        if win_ref[0] is not None and win_ref[0].get_visible():
+            win_ref[0].close_preview()
+        Gtk.main_quit()
+
+    def ensure_window() -> PreviewWindow:
+        if win_ref[0] is None:
+            win_ref[0] = PreviewWindow(theme_pref=theme, on_closed=Gtk.main_quit)
+        return win_ref[0]
+
+    def on_method_call(_conn, _sender, _path, _iface, method, params, invocation) -> None:
+        if method == "Close":
+            invocation.return_value(None)
+            GLib.idle_add(lambda: (stop_app(), False)[1])
+            return
+        if method == "ShowFile":
+            uri, _xid, close_if_shown = params.unpack()
+            path = uri_to_path(uri)
+            invocation.return_value(None)
+            if not path:
+                return
+
+            def handle() -> bool:
+                win = ensure_window()
+                if close_if_shown and win.get_visible() and win.current_path == path:
+                    win.close_preview()
+                else:
+                    win.load_path(path)
+                return False
+
+            GLib.idle_add(handle)
+            return
+        invocation.return_dbus_error(f"{DBUS_NAME}.UnknownMethod", f"Unknown method {method}")
+
+    def on_bus_acquired(conn: Gio.DBusConnection, _name: str) -> None:
+        node = Gio.DBusNodeInfo.new_for_xml(NEMO_PREVIEW_XML)
+        reg_id[0] = conn.register_object(DBUS_PATH, node.interfaces[0], on_method_call, None, None)
+
+    def on_name_lost(_conn, _name: str) -> None:
+        Gtk.main_quit()
+
+    owner_id = Gio.bus_own_name(
+        Gio.BusType.SESSION,
+        DBUS_NAME,
+        Gio.BusNameOwnerFlags.NONE,
+        on_bus_acquired,
+        None,
+        on_name_lost,
+    )
+
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda *_: (stop_app(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: (stop_app(), False)[1])
+    try:
+        Gtk.main()
+    finally:
+        Gio.bus_unown_name(owner_id)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="previewpop",
+        description="macOS Quick Look-style floating file previewer for Linux.",
+    )
+    ap.add_argument("file", nargs="?", help="File or folder path (or file:// URI) to preview")
+    ap.add_argument("--dbus", action="store_true", help="Run as the org.nemo.Preview Spacebar service")
+    ap.add_argument("--theme", choices=("auto", "dark", "light"), help="UI theme override")
+    ap.add_argument("--version", action="version", version=f"PreviewPop {VERSION}")
+    args = ap.parse_args(argv)
+
+    cfg = load_config()
+    theme = args.theme or cfg["theme"]
+
+    if args.dbus:
+        return run_dbus_service(theme)
+    if not args.file:
+        ap.print_help()
+        return 0
+    return run_standalone(args.file, theme)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

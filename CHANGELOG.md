@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to PreviewPop will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-25
+
+### Added
+- Initial release of PreviewPop: lightweight native GTK 3 Quick Look-style file previewer for Linux Mint Cinnamon (X11).
+- Native Nemo Spacebar integration via user-local `org.nemo.Preview` D-Bus service override (zero `sudo`, instant rollback via `./uninstall.sh`).
+- Native viewers for images (static + animated GIF + EXIF orientation + zoom), PDFs (async `pdftoppm` rendering + pagination + zoom), syntax-highlighted code (`GtkSourceView 4`), formatted Markdown (Pango), CSV/TSV tables, pretty-printed JSON, read-only archive inspection (`.zip`, `.tar.*`, `.deb`, `.jar`, `.whl`), inline audio/video playback (`GStreamer` + `ffprobe`), folders, and binary metadata cards.
+- Quick actions: Copy (`Ctrl+C`), Open in default app (`Enter`), folder stepping (`←`/`→`), fullscreen (`F`), and SharePop integration (`Ctrl+S`).
+- Light and dark theme auto-detection (`--theme auto|dark|light` and `~/.config/previewpop/config.json`).
+- Automated unit, security, D-Bus contract, and isolated install/uninstall tests, plus `.deb` packaging and GitHub Actions CI.
