@@ -1,5 +1,9 @@
 # PreviewPop
 
+[![Release](https://img.shields.io/github/v/release/srvdevil/previewpop?style=flat-square)](https://github.com/srvdevil/previewpop/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/srvdevil/previewpop/ci.yml?style=flat-square&label=CI)](https://github.com/srvdevil/previewpop/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
+
 **macOS Quick Look for Linux.** Select any file in Nemo, press <kbd>Space</kbd>, and inspect it instantly in a clean floating window — without opening a heavy editor or browser. Press <kbd>Space</kbd> or <kbd>Esc</kbd> to close.
 
 ![PreviewPop previewing a Markdown file](docs/screenshot.png)
@@ -12,7 +16,7 @@
   - **Markdown** formatted cleanly with native Pango typography (zero WebKit2 bloat).
   - **CSV & TSV** in a sortable native table.
   - **Archives** (`.zip`, `.tar.*`, `.deb`, `.jar`, `.whl`) listed read-only without ever extracting files to disk.
-  - **Audio & Video** inline playback with seek bar and metadata (`GStreamer` + `ffprobe`).
+  - **Audio & Video** GPU-accelerated inline playback (`glsinkbin`/`gtkglsink` + `pulsesink` + `ffprobe`) with video auto-play, seek bar, <kbd>Space</kbd> pause/resume, and <kbd>M</kbd> mute toggle.
   - **Folders & binary files** with clean item/metadata summaries.
 - **Quick actions:** Copy image/text/selection (<kbd>Ctrl</kbd>+<kbd>C</kbd>), open in default app (<kbd>Enter</kbd>), browse sibling files in the same folder (<kbd>←</kbd> / <kbd>→</kbd>), toggle fullscreen (<kbd>F</kbd>), and one-click **Share** via [SharePop](https://github.com/srvdevil/sharepop) (<kbd>Ctrl</kbd>+<kbd>S</kbd>).
 - **Zero idle RAM.** Activates on demand and exits cleanly when closed. No Electron, no webview, no telemetry.
@@ -43,10 +47,10 @@ Want to try it via right-click (`Quick Preview`) and CLI first without overridin
 
 ### Debian, Ubuntu, Linux Mint (`.deb`)
 
-Download `previewpop_1.0.0_all.deb` from the [Releases](../../releases) page, then:
+Download `previewpop_1.0.3_all.deb` from the [Releases](../../releases/latest) page, then:
 
 ```bash
-sudo apt install ./previewpop_1.0.0_all.deb
+sudo apt install ./previewpop_1.0.3_all.deb
 ```
 
 ## Usage
@@ -59,7 +63,8 @@ sudo apt install ./previewpop_1.0.0_all.deb
 | <kbd>←</kbd> / <kbd>→</kbd> | Preview previous / next item in folder |
 | <kbd>PgUp</kbd> / <kbd>PgDn</kbd> | Previous / next page (PDFs) |
 | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> | Zoom in / out / fit (images & PDFs) |
-| <kbd>P</kbd> or <kbd>K</kbd> | Play / pause (audio & video) |
+| <kbd>Space</kbd> / <kbd>P</kbd> / <kbd>K</kbd> | Play / pause (audio & video; <kbd>Esc</kbd> closes) |
+| <kbd>M</kbd> | Mute / unmute (audio & video) |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Copy image, selected text, or file contents |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Send file to Android phone via SharePop |
 | <kbd>F</kbd> or <kbd>F11</kbd> | Toggle maximize |
@@ -93,6 +98,7 @@ Lightweight, privacy-first Linux productivity apps inspired by macOS and Windows
 - **[PastePop](https://github.com/srvdevil/pastepop)** — `Win+V` clipboard history popup for Linux
 - **[SearchPop](https://github.com/srvdevil/searchpop)** — Mac-style `Super+Space` quick search for Linux
 - **PreviewPop** — macOS Quick Look-style Spacebar file preview for Linux
+- **[CursorPop](https://github.com/srvdevil/cursorpop)** — macOS-style Shake Mouse Pointer to Locate for Linux (X11)
 
 ## License
 
