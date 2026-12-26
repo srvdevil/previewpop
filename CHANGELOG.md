@@ -5,6 +5,12 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-27
+
+### Fixed
+- **Smooth GPU-accelerated video playback**: Switched video rendering to prefer OpenGL (`glsinkbin` + `gtkglsink`) with automatic fallback to `gtksink`, eliminating CPU readback and QoS frame drops on 1080p/4K VA-API decoded videos.
+- **Reliable audio output + mute control**: Explicitly configures `pulsesink` (falling back to `pipewiresink` / `autoaudiosink`) with `volume=1.0`, `mute=False`, and adds a `🔊`/`🔇` mute button (`M` shortcut) to the media control bar.
+
 ## [1.0.2] - 2026-12-27
 
 ### Changed

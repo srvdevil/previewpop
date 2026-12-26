@@ -28,7 +28,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Depends: python3, python3-gi, gir1.2-gtk-3.0, xdg-utils, file
-Recommends: gir1.2-gtksource-4, poppler-utils, gstreamer1.0-gtk3, gstreamer1.0-plugins-good, ffmpeg
+Recommends: gir1.2-gtksource-4, poppler-utils, gstreamer1.0-gl, gstreamer1.0-gtk3, gstreamer1.0-plugins-good, ffmpeg
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
 Maintainer: PreviewPop contributors <noreply@github.com>
 Homepage: https://github.com/srvdevil/previewpop

@@ -259,6 +259,9 @@ class InspectFileTests(unittest.TestCase):
             def set_can_focus(self, *_a: object) -> None:
                 pass
 
+            def set_tooltip_text(self, *_a: object) -> None:
+                pass
+
         class FakeBus:
             def __init__(self) -> None:
                 self.watches = 0
@@ -295,6 +298,10 @@ class InspectFileTests(unittest.TestCase):
         class FakeSink:
             def __init__(self, widget: FakeWidget | None) -> None:
                 self._widget = widget
+                self.props: dict[str, object] = {}
+
+            def set_property(self, k: str, v: object) -> None:
+                self.props[k] = v
 
             def get_property(self, name: str) -> object:
                 return self._widget if name == "widget" else None
@@ -347,12 +354,17 @@ class InspectFileTests(unittest.TestCase):
             self.assertEqual(playbin.states, [fake_gst.State.PLAYING])
             self.assertEqual(playbin.bus.watches, 1)
 
-            # Space / toggle pauses and resumes playback
+            # Space / toggle pauses and resumes playback; M toggles mute
             self.assertIsNotNone(res.media_toggle_fn)
             res.media_toggle_fn()
             self.assertEqual(playbin.states[-1], fake_gst.State.PAUSED)
             res.media_toggle_fn()
             self.assertEqual(playbin.states[-1], fake_gst.State.PLAYING)
+            self.assertIsNotNone(res.mute_toggle_fn)
+            res.mute_toggle_fn()
+            self.assertTrue(playbin.props["mute"])
+            res.mute_toggle_fn()
+            self.assertFalse(playbin.props["mute"])
 
             # Cleanup tears down pipeline and bus watch
             res.cleanup()

@@ -243,7 +243,7 @@ class PreviewWindow(Gtk.Window):
         self._toast_id = None
         hint = "Space / Esc close  ·  Enter open  ·  ← → browse folder  ·  Ctrl+C copy  ·  F fullscreen"
         if self.current_viewer and self.current_viewer.media_toggle_fn:
-            hint = "Space play/pause  ·  Esc close  ·  Enter open  ·  ← → browse  ·  F fullscreen"
+            hint = "Space play/pause  ·  M mute  ·  Esc close  ·  Enter open  ·  ← → browse  ·  F fullscreen"
         elif self.current_viewer and self.current_viewer.supports_pages:
             hint = "Space / Esc close  ·  PgUp/PgDn pages  ·  +/- zoom  ·  Enter open  ·  ← → browse"
         self.footer_lbl.set_text(hint)
@@ -407,6 +407,9 @@ class PreviewWindow(Gtk.Window):
                 return True
         if self.current_viewer and self.current_viewer.media_toggle_fn and key in (Gdk.KEY_p, Gdk.KEY_P, Gdk.KEY_k, Gdk.KEY_K) and not ctrl:
             self.current_viewer.media_toggle_fn()
+            return True
+        if self.current_viewer and self.current_viewer.mute_toggle_fn and key in (Gdk.KEY_m, Gdk.KEY_M) and not ctrl and not alt:
+            self.current_viewer.mute_toggle_fn()
             return True
         if key in (Gdk.KEY_f, Gdk.KEY_F, Gdk.KEY_F11) and not ctrl and not alt:
             if self.is_maximized_state:

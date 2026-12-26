@@ -49,6 +49,7 @@ class ViewerResult:
     zoom_fn: Callable[[float | None], None] | None = None
     page_fn: Callable[[int], None] | None = None
     media_toggle_fn: Callable[[], None] | None = None
+    mute_toggle_fn: Callable[[], None] | None = None
     on_attach_fn: Callable[[], None] | None = None
     cleanup_fns: list[Callable[[], None]] = field(default_factory=list)
     supports_zoom: bool = False
@@ -616,12 +617,30 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         playbin = Gst.ElementFactory.make("playbin", "player")
         if playbin is not None:
             playbin.set_property("uri", Gio.File.new_for_path(summary.path).get_uri())
+            for audio_factory in ("pulsesink", "pipewiresink", "autoaudiosink"):
+                asink = Gst.ElementFactory.make(audio_factory, "audiosink")
+                if asink is not None:
+                    playbin.set_property("audio-sink", asink)
+                    break
+            playbin.set_property("volume", 1.0)
+            playbin.set_property("mute", False)
             if is_video:
-                sink = Gst.ElementFactory.make("gtksink", "videosink")
-                widget = sink.get_property("widget") if sink is not None else None
-                if sink is not None and widget is not None:
-                    playbin.set_property("video-sink", sink)
+                # Prefer GPU-accelerated OpenGL sink (glsinkbin + gtkglsink) to avoid
+                # CPU readback/Cairo frame drops on 1080p/4K VA-API decoded streams.
+                glbin = Gst.ElementFactory.make("glsinkbin", "videosink")
+                glsink = Gst.ElementFactory.make("gtkglsink", "glvideosink")
+                widget = glsink.get_property("widget") if (glbin is not None and glsink is not None) else None
+                if glbin is not None and glsink is not None and widget is not None:
+                    glbin.set_property("sink", glsink)
+                    playbin.set_property("video-sink", glbin)
                     video_widget = widget
+                else:
+                    sink = Gst.ElementFactory.make("gtksink", "videosink")
+                    widget = sink.get_property("widget") if sink is not None else None
+                    if sink is not None and widget is not None:
+                        playbin.set_property("video-sink", sink)
+                        video_widget = widget
+                if video_widget is not None:
                     video_widget.set_hexpand(True)
                     video_widget.set_vexpand(True)
                     video_widget.set_size_request(480, 320)
@@ -653,6 +672,10 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
     controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     play_btn = Gtk.Button(label="⏸ Pause" if (is_video and pipeline is not None) else "▶ Play")
     play_btn.set_can_focus(False)
+    mute_btn = Gtk.Button(label="🔊")
+    mute_btn.set_can_focus(False)
+    mute_btn.set_tooltip_text("Mute / unmute (M)")
+    muted = [False]
     scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, max(1.0, float(meta.get("duration") or 100.0)), 1.0)
     scale.set_can_focus(False)
     scale.set_draw_value(False)
@@ -660,6 +683,7 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
     time_lbl = Gtk.Label(label=f"0:00 / {dur_s or '--:--'}")
     time_lbl.get_style_context().add_class("dim-label")
     controls.pack_start(play_btn, False, False, 0)
+    controls.pack_start(mute_btn, False, False, 0)
     controls.pack_start(scale, True, True, 0)
     controls.pack_start(time_lbl, False, False, 0)
     if pipeline is not None:
@@ -759,7 +783,15 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
 
             pipeline.set_state(Gst.State.NULL)
 
+    def toggle_mute(*_args: object) -> None:
+        if pipeline is None or cleaned[0]:
+            return
+        muted[0] = not muted[0]
+        pipeline.set_property("mute", muted[0])
+        mute_btn.set_label("🔇" if muted[0] else "🔊")
+
     play_btn.connect("clicked", toggle_play)
+    mute_btn.connect("clicked", toggle_mute)
     scale.connect("value-changed", on_seek)
 
     def on_copy(clipboard: Gtk.Clipboard) -> str | None:
@@ -779,6 +811,7 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         subtitle=" · ".join(sub_parts),
         copy_fn=on_copy,
         media_toggle_fn=toggle_play if pipeline is not None else None,
+        mute_toggle_fn=toggle_mute if pipeline is not None else None,
         on_attach_fn=start_media if pipeline is not None else None,
         cleanup_fns=[cleanup],
     )
