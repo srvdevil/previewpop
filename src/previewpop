@@ -23,8 +23,10 @@ for _candidate in (
     os.path.expanduser("~/.local/lib/previewpop"),
     "/usr/lib/previewpop",
 ):
-    if os.path.isdir(os.path.join(_candidate, "previewpop_lib")) and _candidate not in sys.path:
-        sys.path.insert(0, _candidate)
+    if os.path.isdir(os.path.join(_candidate, "previewpop_lib")):
+        if _candidate not in sys.path:
+            sys.path.insert(0, _candidate)
+        break
 
 from previewpop_lib import APP, DBUS_NAME, DBUS_PATH, VERSION
 from previewpop_lib.inspect_file import uri_to_path

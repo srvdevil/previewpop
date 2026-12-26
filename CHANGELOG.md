@@ -5,6 +5,14 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-27
+
+### Fixed
+- **Inline video playback windowing (`gtksink`)**: Deferred GStreamer `playbin` state transition (`Gst.State.PAUSED`) until after the video widget is packed inside `PreviewWindow` and shown, with a `Gtk.Window` toplevel check — preventing `gtksink` from spawning a separate `"Gtk+ Cairo renderer"` floating window and leaving `PreviewPop` blank.
+- **Video end-of-stream (EOS) handling**: Automatically resets Play/Pause button state and rewinds to `0:00` when short video/audio clips finish playing, and cleanly removes the bus signal watch on close.
+- **Fallback safety**: If `gtksink` is unavailable or returns no widget, falls back to the metadata card instead of allowing `playbin` to spawn an external video window.
+- **Local checkout import precedence**: Fixed `sys.path` lookup in `src/previewpop` so running from a source checkout always loads its matching `previewpop_lib`.
+
 ## [1.0.0] - 2026-12-25
 
 ### Added

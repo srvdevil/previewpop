@@ -188,6 +188,172 @@ class InspectFileTests(unittest.TestCase):
             import shutil
             shutil.rmtree(fake_home, ignore_errors=True)
 
+    def test_video_viewer_defers_gst_start_until_attached_to_window(self) -> None:
+        from unittest import mock
+
+        import gi
+
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+
+        from previewpop_lib import viewers
+
+        clip = self._write("clip.mp4", b"\x00\x00\x00\x18ftypmp42")
+        summary = insp.classify_file(clip)
+
+        class FakeWindow:
+            pass
+
+        class FakeWidget:
+            def __init__(self, *_a: object, **_kw: object) -> None:
+                self.toplevel: object = self
+                self.label = ""
+
+            def get_toplevel(self) -> object:
+                return self.toplevel
+
+            def set_border_width(self, *_a: object) -> None:
+                pass
+
+            def set_hexpand(self, *_a: object) -> None:
+                pass
+
+            def set_vexpand(self, *_a: object) -> None:
+                pass
+
+            def set_size_request(self, *_a: object) -> None:
+                pass
+
+            def pack_start(self, *_a: object) -> None:
+                pass
+
+            def pack_end(self, *_a: object) -> None:
+                pass
+
+            def set_draw_value(self, *_a: object) -> None:
+                pass
+
+            def set_valign(self, *_a: object) -> None:
+                pass
+
+            def set_halign(self, *_a: object) -> None:
+                pass
+
+            def set_markup(self, *_a: object) -> None:
+                pass
+
+            def set_ellipsize(self, *_a: object) -> None:
+                pass
+
+            def get_style_context(self) -> FakeWidget:
+                return self
+
+            def add_class(self, *_a: object) -> None:
+                pass
+
+            def connect(self, *_a: object) -> int:
+                return 1
+
+            def set_label(self, txt: str) -> None:
+                self.label = txt
+
+        class FakeBus:
+            def __init__(self) -> None:
+                self.watches = 0
+                self.connected = False
+
+            def add_signal_watch(self) -> None:
+                self.watches += 1
+
+            def connect(self, _sig: str, _cb: object) -> int:
+                self.connected = True
+                return 7
+
+            def disconnect(self, _hid: int) -> None:
+                self.connected = False
+
+            def remove_signal_watch(self) -> None:
+                self.watches -= 1
+
+        class FakePlaybin:
+            def __init__(self) -> None:
+                self.props: dict[str, object] = {}
+                self.states: list[object] = []
+                self.bus = FakeBus()
+
+            def set_property(self, k: str, v: object) -> None:
+                self.props[k] = v
+
+            def set_state(self, st: object) -> None:
+                self.states.append(st)
+
+            def get_bus(self) -> FakeBus:
+                return self.bus
+
+        class FakeSink:
+            def __init__(self, widget: FakeWidget | None) -> None:
+                self._widget = widget
+
+            def get_property(self, name: str) -> object:
+                return self._widget if name == "widget" else None
+
+        fake_gtk = mock.MagicMock()
+        fake_gtk.Window = FakeWindow
+        fake_gtk.Box.side_effect = lambda *_a, **_kw: FakeWidget()
+        fake_gtk.Button.side_effect = lambda *_a, **_kw: FakeWidget()
+        fake_gtk.Label.side_effect = lambda *_a, **_kw: FakeWidget()
+        fake_gtk.Scale.new_with_range.side_effect = lambda *_a, **_kw: FakeWidget()
+        fake_gtk.Image.new_from_icon_name.side_effect = lambda *_a, **_kw: FakeWidget()
+
+        playbin = FakePlaybin()
+        video_widget = FakeWidget()
+        sink = FakeSink(video_widget)
+
+        def fake_make(factory: str, _name: str) -> object:
+            return playbin if factory == "playbin" else sink
+
+        with (
+            mock.patch.object(viewers, "Gtk", fake_gtk),
+            mock.patch.object(viewers, "probe_media", return_value={"duration": 5.0, "resolution": "1920×1080"}),
+            mock.patch.object(viewers.GLib, "timeout_add", return_value=42),
+            mock.patch.object(viewers.GLib, "source_remove"),
+            mock.patch.object(Gst, "init"),
+            mock.patch.object(Gst.ElementFactory, "make", side_effect=fake_make),
+        ):
+            res = viewers.build_media_viewer(summary)
+            # Must NOT start GStreamer before widget is inside a Gtk.Window
+            self.assertEqual(playbin.states, [])
+            self.assertIsNotNone(res.on_attach_fn)
+
+            # Still must NOT start if toplevel is not a Gtk.Window
+            res.on_attach_fn()
+            self.assertEqual(playbin.states, [])
+
+            # Once attached to a Gtk.Window, on_attach_fn starts paused on frame 1
+            video_widget.toplevel = FakeWindow()
+            res.on_attach_fn()
+            self.assertEqual(playbin.states, [Gst.State.PAUSED])
+            self.assertEqual(playbin.bus.watches, 1)
+
+            # Cleanup tears down pipeline and bus watch
+            res.cleanup()
+            self.assertEqual(playbin.states[-1], Gst.State.NULL)
+            self.assertEqual(playbin.bus.watches, 0)
+
+        # Fallback: if gtksink widget is unavailable, pipeline must not run standalone
+        playbin2 = FakePlaybin()
+        sink_none = FakeSink(None)
+        with (
+            mock.patch.object(viewers, "Gtk", fake_gtk),
+            mock.patch.object(viewers, "probe_media", return_value={}),
+            mock.patch.object(Gst, "init"),
+            mock.patch.object(Gst.ElementFactory, "make", side_effect=lambda f, _n: playbin2 if f == "playbin" else sink_none),
+        ):
+            res2 = viewers.build_media_viewer(summary)
+            self.assertIsNone(res2.on_attach_fn)
+            self.assertIsNone(res2.media_toggle_fn)
+            self.assertEqual(playbin2.states, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

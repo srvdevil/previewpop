@@ -49,6 +49,7 @@ class ViewerResult:
     zoom_fn: Callable[[float | None], None] | None = None
     page_fn: Callable[[int], None] | None = None
     media_toggle_fn: Callable[[], None] | None = None
+    on_attach_fn: Callable[[], None] | None = None
     cleanup_fns: list[Callable[[], None]] = field(default_factory=list)
     supports_zoom: bool = False
     supports_pages: bool = False
@@ -598,9 +599,14 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
     box.set_border_width(14)
 
     pipeline = None
+    video_widget: Gtk.Widget | None = None
+    bus = None
+    eos_hid: list[int | None] = [None]
     tick_id: list[int | None] = [None]
     playing = [False]
     seeking = [False]
+    started = [False]
+    cleaned = [False]
 
     try:
         gi.require_version("Gst", "1.0")
@@ -612,14 +618,17 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
             playbin.set_property("uri", Gio.File.new_for_path(summary.path).get_uri())
             if is_video:
                 sink = Gst.ElementFactory.make("gtksink", "videosink")
-                if sink is not None:
+                widget = sink.get_property("widget") if sink is not None else None
+                if sink is not None and widget is not None:
                     playbin.set_property("video-sink", sink)
-                    video_widget = sink.get_property("widget")
+                    video_widget = widget
                     video_widget.set_hexpand(True)
                     video_widget.set_vexpand(True)
                     video_widget.set_size_request(480, 320)
                     box.pack_start(video_widget, True, True, 0)
-            pipeline = playbin
+                    pipeline = playbin
+            else:
+                pipeline = playbin
     except (ImportError, ValueError, GLib.Error, RuntimeError):
         pipeline = None
 
@@ -654,9 +663,42 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
     if pipeline is not None:
         box.pack_end(controls, False, False, 0)
 
-    def toggle_play(*_args: object) -> None:
-        if pipeline is None:
+    def on_eos(_bus: object, _msg: object) -> None:
+        if pipeline is None or cleaned[0]:
             return
+        from gi.repository import Gst
+
+        playing[0] = False
+        play_btn.set_label("▶ Play")
+        pipeline.set_state(Gst.State.PAUSED)
+        pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, 0)
+
+    def start_media() -> None:
+        nonlocal bus
+        if pipeline is None or cleaned[0] or started[0]:
+            return
+        # gtksink spawns a standalone "Gtk+ Cairo renderer" window if transitioned to
+        # READY/PAUSED before its widget is attached to a real Gtk.Window toplevel.
+        if is_video and (video_widget is None or not isinstance(video_widget.get_toplevel(), Gtk.Window)):
+            return
+        from gi.repository import Gst
+
+        started[0] = True
+        bus = pipeline.get_bus()
+        if bus is not None:
+            bus.add_signal_watch()
+            eos_hid[0] = bus.connect("message::eos", on_eos)
+        tick_id[0] = GLib.timeout_add(300, update_position)
+        # Start paused on frame 1 so the video preview shows inside PreviewWindow without surprising audio
+        pipeline.set_state(Gst.State.PAUSED)
+
+    def toggle_play(*_args: object) -> None:
+        if pipeline is None or cleaned[0]:
+            return
+        if not started[0]:
+            start_media()
+            if not started[0]:
+                return
         from gi.repository import Gst
 
         if playing[0]:
@@ -669,7 +711,7 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
             play_btn.set_label("⏸ Pause")
 
     def on_seek(_scale: Gtk.Range) -> None:
-        if pipeline is None or seeking[0]:
+        if pipeline is None or seeking[0] or not started[0] or cleaned[0]:
             return
         from gi.repository import Gst
 
@@ -677,7 +719,7 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, pos)
 
     def update_position() -> bool:
-        if pipeline is None:
+        if pipeline is None or cleaned[0]:
             return False
         from gi.repository import Gst
 
@@ -695,9 +737,17 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         return True
 
     def cleanup() -> None:
+        nonlocal bus
+        cleaned[0] = True
         if tick_id[0] is not None:
             GLib.source_remove(tick_id[0])
             tick_id[0] = None
+        if bus is not None:
+            if eos_hid[0] is not None:
+                bus.disconnect(eos_hid[0])
+                eos_hid[0] = None
+            bus.remove_signal_watch()
+            bus = None
         if pipeline is not None:
             from gi.repository import Gst
 
@@ -705,12 +755,6 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
 
     play_btn.connect("clicked", toggle_play)
     scale.connect("value-changed", on_seek)
-    if pipeline is not None:
-        tick_id[0] = GLib.timeout_add(300, update_position)
-        # Start paused on frame 1 so the video preview shows immediately without surprising audio
-        from gi.repository import Gst
-
-        pipeline.set_state(Gst.State.PAUSED)
 
     def on_copy(clipboard: Gtk.Clipboard) -> str | None:
         clipboard.set_text(summary.path, -1)
@@ -729,6 +773,7 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         subtitle=" · ".join(sub_parts),
         copy_fn=on_copy,
         media_toggle_fn=toggle_play if pipeline is not None else None,
+        on_attach_fn=start_media if pipeline is not None else None,
         cleanup_fns=[cleanup],
     )
 

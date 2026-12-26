@@ -305,6 +305,8 @@ class PreviewWindow(Gtk.Window):
             zb.set_visible(viewer.supports_zoom)
         self.share_btn.set_visible(can_share)
         self.present()
+        if viewer.on_attach_fn is not None:
+            viewer.on_attach_fn()
 
     def step(self, delta: int) -> None:
         if len(self.siblings) <= 1:
@@ -340,6 +342,8 @@ class PreviewWindow(Gtk.Window):
         if self.current_viewer is not None:
             self.current_viewer.cleanup()
             self.current_viewer = None
+        for child in self.content_box.get_children():
+            self.content_box.remove(child)
         self.current_path = None
         self.hide()
         if self.on_closed:
