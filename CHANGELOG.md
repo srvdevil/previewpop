@@ -5,6 +5,12 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-27
+
+### Changed
+- **Video auto-play**: Videos now automatically start playing inline as soon as `PreviewPop` opens (once the `gtksink` widget is safely attached inside `PreviewWindow`).
+- **Spacebar pause/resume for media**: Pressing `Space` while previewing a video or audio file now toggles pause/resume instead of closing the window (`Esc` closes immediately; `Space` still closes non-media previews).
+
 ## [1.0.1] - 2026-12-27
 
 ### Fixed

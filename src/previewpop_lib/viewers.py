@@ -651,8 +651,10 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         box.pack_start(card, True, True, 0)
 
     controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-    play_btn = Gtk.Button(label="▶ Play")
+    play_btn = Gtk.Button(label="⏸ Pause" if (is_video and pipeline is not None) else "▶ Play")
+    play_btn.set_can_focus(False)
     scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, max(1.0, float(meta.get("duration") or 100.0)), 1.0)
+    scale.set_can_focus(False)
     scale.set_draw_value(False)
     scale.set_hexpand(True)
     time_lbl = Gtk.Label(label=f"0:00 / {dur_s or '--:--'}")
@@ -689,8 +691,12 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
             bus.add_signal_watch()
             eos_hid[0] = bus.connect("message::eos", on_eos)
         tick_id[0] = GLib.timeout_add(300, update_position)
-        # Start paused on frame 1 so the video preview shows inside PreviewWindow without surprising audio
-        pipeline.set_state(Gst.State.PAUSED)
+        if is_video:
+            playing[0] = True
+            play_btn.set_label("⏸ Pause")
+            pipeline.set_state(Gst.State.PLAYING)
+        else:
+            pipeline.set_state(Gst.State.PAUSED)
 
     def toggle_play(*_args: object) -> None:
         if pipeline is None or cleaned[0]:

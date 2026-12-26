@@ -256,6 +256,9 @@ class InspectFileTests(unittest.TestCase):
             def set_label(self, txt: str) -> None:
                 self.label = txt
 
+            def set_can_focus(self, *_a: object) -> None:
+                pass
+
         class FakeBus:
             def __init__(self) -> None:
                 self.watches = 0
@@ -338,11 +341,18 @@ class InspectFileTests(unittest.TestCase):
             res.on_attach_fn()
             self.assertEqual(playbin.states, [])
 
-            # Once attached to a Gtk.Window, on_attach_fn starts paused on frame 1
+            # Once attached to a Gtk.Window, on_attach_fn auto-plays video inline
             video_widget.toplevel = FakeWindow()
             res.on_attach_fn()
-            self.assertEqual(playbin.states, [fake_gst.State.PAUSED])
+            self.assertEqual(playbin.states, [fake_gst.State.PLAYING])
             self.assertEqual(playbin.bus.watches, 1)
+
+            # Space / toggle pauses and resumes playback
+            self.assertIsNotNone(res.media_toggle_fn)
+            res.media_toggle_fn()
+            self.assertEqual(playbin.states[-1], fake_gst.State.PAUSED)
+            res.media_toggle_fn()
+            self.assertEqual(playbin.states[-1], fake_gst.State.PLAYING)
 
             # Cleanup tears down pipeline and bus watch
             res.cleanup()
@@ -364,6 +374,38 @@ class InspectFileTests(unittest.TestCase):
             self.assertIsNone(res2.on_attach_fn)
             self.assertIsNone(res2.media_toggle_fn)
             self.assertEqual(playbin2.states, [])
+
+    def test_space_toggles_media_playback_and_esc_closes(self) -> None:
+        from types import SimpleNamespace
+
+        import gi
+
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk
+
+        from previewpop_lib.window import PreviewWindow
+
+        toggles: list[str] = []
+        closes: list[str] = []
+        dummy_win = SimpleNamespace(
+            current_viewer=SimpleNamespace(media_toggle_fn=lambda: toggles.append("toggle"), page_fn=None, zoom_fn=None),
+            close_preview=lambda: closes.append("close"),
+        )
+        space_ev = SimpleNamespace(keyval=Gdk.KEY_space, state=0)
+        esc_ev = SimpleNamespace(keyval=Gdk.KEY_Escape, state=0)
+
+        # Media preview: Space pauses/resumes; Esc closes
+        self.assertTrue(PreviewWindow._on_key_press(dummy_win, None, space_ev))
+        self.assertEqual(toggles, ["toggle"])
+        self.assertEqual(closes, [])
+
+        self.assertTrue(PreviewWindow._on_key_press(dummy_win, None, esc_ev))
+        self.assertEqual(closes, ["close"])
+
+        # Non-media preview: Space still closes
+        dummy_win.current_viewer = SimpleNamespace(media_toggle_fn=None, page_fn=None, zoom_fn=None)
+        self.assertTrue(PreviewWindow._on_key_press(dummy_win, None, space_ev))
+        self.assertEqual(closes, ["close", "close"])
 
 
 if __name__ == "__main__":
