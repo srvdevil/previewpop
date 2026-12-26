@@ -189,12 +189,11 @@ class InspectFileTests(unittest.TestCase):
             shutil.rmtree(fake_home, ignore_errors=True)
 
     def test_video_viewer_defers_gst_start_until_attached_to_window(self) -> None:
+        from types import SimpleNamespace
         from unittest import mock
 
         import gi
-
-        gi.require_version("Gst", "1.0")
-        from gi.repository import Gst
+        from gi import repository as gi_repo
 
         from previewpop_lib import viewers
 
@@ -309,16 +308,26 @@ class InspectFileTests(unittest.TestCase):
         video_widget = FakeWidget()
         sink = FakeSink(video_widget)
 
-        def fake_make(factory: str, _name: str) -> object:
-            return playbin if factory == "playbin" else sink
+        def make_fake_gst(make_fn: object) -> SimpleNamespace:
+            return SimpleNamespace(
+                init=lambda *_a: None,
+                ElementFactory=SimpleNamespace(make=make_fn),
+                State=SimpleNamespace(NULL="NULL", PAUSED="PAUSED", PLAYING="PLAYING"),
+                Format=SimpleNamespace(TIME="TIME"),
+                SeekFlags=SimpleNamespace(FLUSH=1, KEY_UNIT=2),
+                SECOND=1_000_000_000,
+            )
+
+        fake_gst = make_fake_gst(lambda factory, _name: playbin if factory == "playbin" else sink)
 
         with (
             mock.patch.object(viewers, "Gtk", fake_gtk),
             mock.patch.object(viewers, "probe_media", return_value={"duration": 5.0, "resolution": "1920×1080"}),
             mock.patch.object(viewers.GLib, "timeout_add", return_value=42),
             mock.patch.object(viewers.GLib, "source_remove"),
-            mock.patch.object(Gst, "init"),
-            mock.patch.object(Gst.ElementFactory, "make", side_effect=fake_make),
+            mock.patch.object(gi, "require_version"),
+            mock.patch.dict(sys.modules, {"gi.repository.Gst": fake_gst}),
+            mock.patch.object(gi_repo, "Gst", fake_gst, create=True),
         ):
             res = viewers.build_media_viewer(summary)
             # Must NOT start GStreamer before widget is inside a Gtk.Window
@@ -332,22 +341,24 @@ class InspectFileTests(unittest.TestCase):
             # Once attached to a Gtk.Window, on_attach_fn starts paused on frame 1
             video_widget.toplevel = FakeWindow()
             res.on_attach_fn()
-            self.assertEqual(playbin.states, [Gst.State.PAUSED])
+            self.assertEqual(playbin.states, [fake_gst.State.PAUSED])
             self.assertEqual(playbin.bus.watches, 1)
 
             # Cleanup tears down pipeline and bus watch
             res.cleanup()
-            self.assertEqual(playbin.states[-1], Gst.State.NULL)
+            self.assertEqual(playbin.states[-1], fake_gst.State.NULL)
             self.assertEqual(playbin.bus.watches, 0)
 
         # Fallback: if gtksink widget is unavailable, pipeline must not run standalone
         playbin2 = FakePlaybin()
         sink_none = FakeSink(None)
+        fake_gst2 = make_fake_gst(lambda factory, _name: playbin2 if factory == "playbin" else sink_none)
         with (
             mock.patch.object(viewers, "Gtk", fake_gtk),
             mock.patch.object(viewers, "probe_media", return_value={}),
-            mock.patch.object(Gst, "init"),
-            mock.patch.object(Gst.ElementFactory, "make", side_effect=lambda f, _n: playbin2 if f == "playbin" else sink_none),
+            mock.patch.object(gi, "require_version"),
+            mock.patch.dict(sys.modules, {"gi.repository.Gst": fake_gst2}),
+            mock.patch.object(gi_repo, "Gst", fake_gst2, create=True),
         ):
             res2 = viewers.build_media_viewer(summary)
             self.assertIsNone(res2.on_attach_fn)
