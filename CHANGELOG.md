@@ -5,6 +5,12 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.5] - 2027-01-02
+
+### Fixed
+- **Multi-monitor placement (Nemo parent XID + active pointer monitor)**: PreviewPop now reads the `xid` sent by Nemo (`ShowFile`) via `GdkX11.X11Window.foreign_new_for_display`, binds `WM_TRANSIENT_FOR`, clamps window size to the active monitor workarea, and centers directly on the exact monitor where Nemo (or the mouse pointer) is located — fixing cases where PreviewPop opened off on the primary monitor instead of the monitor running Nemo.
+- **Reliable Cinnamon/`muffin` focus raising**: Uses `GdkX11.x11_get_server_time()` instead of `Gdk.CURRENT_TIME` (`0`) so `muffin` raises and focuses PreviewPop immediately without `_NET_ACTIVE_WINDOW timestamp 0` warnings.
+
 ## [1.0.4] - 2027-01-02
 
 ### Fixed

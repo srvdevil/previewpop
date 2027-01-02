@@ -156,7 +156,6 @@ class PreviewWindow(Gtk.Window):
 
         self.get_style_context().add_class("previewpop-win")
         self.set_default_size(920, 680)
-        self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("previewpop")
         self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
 
@@ -252,7 +251,73 @@ class PreviewWindow(Gtk.Window):
     def _set_subtitle(self, text: str) -> None:
         self.sub_lbl.set_text(text)
 
-    def load_path(self, path: str, refresh_siblings: bool = True) -> None:
+    def _place_on_active_monitor(self, parent_xid: int = 0) -> None:
+        """Center PreviewPop on the monitor containing the parent Nemo window (or pointer)."""
+        disp = self.get_display()
+        if disp is None:
+            return
+
+        foreign_parent = None
+        target_mon = None
+        if parent_xid > 0:
+            try:
+                gi.require_version("GdkX11", "3.0")
+                from gi.repository import GdkX11
+
+                foreign_parent = GdkX11.X11Window.foreign_new_for_display(disp, int(parent_xid))
+                if foreign_parent is not None:
+                    ok, ox, oy = foreign_parent.get_origin()
+                    fw, fh = foreign_parent.get_width(), foreign_parent.get_height()
+                    if ok and fw > 0 and fh > 0:
+                        target_mon = disp.get_monitor_at_point(ox + fw // 2, oy + fh // 2)
+            except (ImportError, ValueError, GLib.Error, RuntimeError):
+                foreign_parent = None
+
+        if target_mon is None:
+            seat = disp.get_default_seat()
+            ptr = seat.get_pointer() if seat is not None else None
+            if ptr is not None:
+                _scr, px, py = ptr.get_position()
+                target_mon = disp.get_monitor_at_point(px, py)
+        if target_mon is None:
+            target_mon = disp.get_primary_monitor() or disp.get_monitor(0)
+        if target_mon is None:
+            return
+
+        geo = target_mon.get_workarea()
+        win_w = min(920, max(520, int(geo.width * 0.84)))
+        win_h = min(680, max(420, int(geo.height * 0.84)))
+        tx = geo.x + max(0, (geo.width - win_w) // 2)
+        ty = geo.y + max(0, (geo.height - win_h) // 2)
+
+        if not self.is_maximized_state:
+            self.resize(win_w, win_h)
+            self.move(tx, ty)
+
+        gdk_win = self.get_window()
+        if gdk_win is not None and foreign_parent is not None:
+            try:
+                gdk_win.set_transient_for(foreign_parent)
+            except (GLib.Error, RuntimeError):
+                pass
+
+    def _raise_and_focus(self) -> None:
+        self.deiconify()
+        gdk_win = self.get_window()
+        if gdk_win is not None:
+            try:
+                gi.require_version("GdkX11", "3.0")
+                from gi.repository import GdkX11
+
+                if isinstance(gdk_win, GdkX11.X11Window):
+                    ts = GdkX11.x11_get_server_time(gdk_win)
+                    self.present_with_time(ts)
+                    return
+            except (ImportError, ValueError, GLib.Error, RuntimeError):
+                pass
+        self.present()
+
+    def load_path(self, path: str, refresh_siblings: bool = True, parent_xid: int = 0) -> None:
         abs_path = os.path.abspath(path)
         if self.current_viewer is not None:
             self.current_viewer.cleanup()
@@ -299,13 +364,18 @@ class PreviewWindow(Gtk.Window):
         self.share_btn.set_visible(can_share)
         self._reset_footer()
 
+        was_visible = self.get_visible()
+        if not was_visible:
+            self._place_on_active_monitor(parent_xid=parent_xid)
+
         self.show_all()
         # Re-apply conditional visibility after show_all
         for zb in (self.zoom_out_btn, self.zoom_fit_btn, self.zoom_in_btn):
             zb.set_visible(viewer.supports_zoom)
         self.share_btn.set_visible(can_share)
-        self.deiconify()
-        self.present_with_time(Gdk.CURRENT_TIME)
+        if not was_visible:
+            self._place_on_active_monitor(parent_xid=parent_xid)
+        self._raise_and_focus()
         if viewer.on_attach_fn is not None:
             viewer.on_attach_fn()
 
