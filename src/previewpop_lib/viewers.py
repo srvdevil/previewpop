@@ -94,13 +94,19 @@ def build_image_viewer(summary: FileSummary) -> ViewerResult:
     state: dict[str, object] = {"pixbuf": None, "zoom": 1.0, "fit": True, "anim": False}
 
     try:
-        anim = GdkPixbuf.PixbufAnimation.new_from_file(summary.path)
-        if not anim.is_static_image():
-            state["anim"] = True
-            pb = anim.get_static_image()
-            state["pixbuf"] = pb
-            img_widget.set_from_animation(anim)
-            subtitle = f"{pb.get_width()}×{pb.get_height()} · Animated · {human_size(summary.size)}"
+        if summary.ext in (".gif", ".webp", ".avif"):
+            anim = GdkPixbuf.PixbufAnimation.new_from_file(summary.path)
+            if not anim.is_static_image():
+                state["anim"] = True
+                pb = anim.get_static_image()
+                state["pixbuf"] = pb
+                img_widget.set_from_animation(anim)
+                subtitle = f"{pb.get_width()}×{pb.get_height()} · Animated · {human_size(summary.size)}"
+            else:
+                pb = anim.get_static_image()
+                pb = pb.apply_embedded_orientation() or pb
+                state["pixbuf"] = pb
+                subtitle = f"{pb.get_width()}×{pb.get_height()} · {summary.ext.lstrip('.').upper() or 'Image'} · {human_size(summary.size)}"
         else:
             pb = GdkPixbuf.Pixbuf.new_from_file(summary.path)
             pb = pb.apply_embedded_orientation() or pb
@@ -590,10 +596,10 @@ def build_folder_viewer(summary: FileSummary) -> ViewerResult:
     )
 
 
-def build_media_viewer(summary: FileSummary) -> ViewerResult:
-    meta = probe_media(summary.path)
-    dur_s = format_duration(meta.get("duration"))
-    res = meta.get("resolution", "")
+def build_media_viewer(
+    summary: FileSummary,
+    on_subtitle: Callable[[str], None] | None = None,
+) -> ViewerResult:
     is_video = summary.kind == "video"
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -608,6 +614,8 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
     seeking = [False]
     started = [False]
     cleaned = [False]
+    detail_lbl: Gtk.Label | None = None
+    title_lbl: Gtk.Label | None = None
 
     try:
         gi.require_version("Gst", "1.0")
@@ -657,16 +665,13 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         card.set_halign(Gtk.Align.CENTER)
         icon_name = "video-x-generic" if is_video else "audio-x-generic"
         card.pack_start(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG), False, False, 0)
-        title = meta.get("title") or summary.name
-        lbl = Gtk.Label()
-        lbl.set_markup(f"<b><big>{GLib.markup_escape_text(str(title))}</big></b>")
-        lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        card.pack_start(lbl, False, False, 0)
-        details = [x for x in [meta.get("artist"), meta.get("album"), res, dur_s, meta.get("video_codec"), meta.get("audio_codec"), meta.get("sample_rate")] if x]
-        if details:
-            sub = Gtk.Label(label=" · ".join(str(x) for x in details))
-            sub.get_style_context().add_class("dim-label")
-            card.pack_start(sub, False, False, 0)
+        title_lbl = Gtk.Label()
+        title_lbl.set_markup(f"<b><big>{GLib.markup_escape_text(summary.name)}</big></b>")
+        title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        card.pack_start(title_lbl, False, False, 0)
+        detail_lbl = Gtk.Label(label=human_size(summary.size))
+        detail_lbl.get_style_context().add_class("dim-label")
+        card.pack_start(detail_lbl, False, False, 0)
         box.pack_start(card, True, True, 0)
 
     controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -676,11 +681,11 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
     mute_btn.set_can_focus(False)
     mute_btn.set_tooltip_text("Mute / unmute (M)")
     muted = [False]
-    scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, max(1.0, float(meta.get("duration") or 100.0)), 1.0)
+    scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100.0, 1.0)
     scale.set_can_focus(False)
     scale.set_draw_value(False)
     scale.set_hexpand(True)
-    time_lbl = Gtk.Label(label=f"0:00 / {dur_s or '--:--'}")
+    time_lbl = Gtk.Label(label="0:00 / --:--")
     time_lbl.get_style_context().add_class("dim-label")
     controls.pack_start(play_btn, False, False, 0)
     controls.pack_start(mute_btn, False, False, 0)
@@ -799,16 +804,57 @@ def build_media_viewer(summary: FileSummary) -> ViewerResult:
         clipboard.store()
         return "File path copied"
 
-    sub_parts = ["Video" if is_video else "Audio"]
-    if res:
-        sub_parts.append(res)
-    if dur_s:
-        sub_parts.append(dur_s)
-    sub_parts.append(human_size(summary.size))
+    def _probe_async() -> None:
+        meta = probe_media(summary.path)
+        if cleaned[0] or not meta:
+            return
+        dur_val = meta.get("duration")
+        dur_str = format_duration(dur_val)
+        res_str = str(meta.get("resolution") or "")
+
+        def apply_meta() -> bool:
+            if cleaned[0]:
+                return False
+            parts = ["Video" if is_video else "Audio"]
+            if res_str:
+                parts.append(res_str)
+            if dur_str:
+                parts.append(dur_str)
+            parts.append(human_size(summary.size))
+            if on_subtitle is not None:
+                on_subtitle(" · ".join(parts))
+            if dur_val and dur_val > 0 and time_lbl.get_text().endswith("--:--"):
+                seeking[0] = True
+                scale.set_range(0, max(1.0, float(dur_val)))
+                time_lbl.set_text(f"0:00 / {dur_str}")
+                seeking[0] = False
+            if title_lbl is not None and meta.get("title"):
+                title_lbl.set_markup(f"<b><big>{GLib.markup_escape_text(str(meta['title']))}</big></b>")
+            if detail_lbl is not None:
+                details = [
+                    str(x)
+                    for x in (
+                        meta.get("artist"),
+                        meta.get("album"),
+                        res_str,
+                        dur_str,
+                        meta.get("video_codec"),
+                        meta.get("audio_codec"),
+                        meta.get("sample_rate"),
+                    )
+                    if x
+                ]
+                if details:
+                    detail_lbl.set_text(" · ".join(details))
+            return False
+
+        GLib.idle_add(apply_meta)
+
+    threading.Thread(target=_probe_async, daemon=True).start()
 
     return ViewerResult(
         widget=box,
-        subtitle=" · ".join(sub_parts),
+        subtitle=f"{'Video' if is_video else 'Audio'} · {human_size(summary.size)}",
         copy_fn=on_copy,
         media_toggle_fn=toggle_play if pipeline is not None else None,
         mute_toggle_fn=toggle_mute if pipeline is not None else None,
@@ -900,5 +946,5 @@ def build_viewer(summary: FileSummary, dark_mode: bool, on_subtitle: Callable[[s
     if summary.kind == "folder":
         return build_folder_viewer(summary)
     if summary.kind in ("video", "audio"):
-        return build_media_viewer(summary)
+        return build_media_viewer(summary, on_subtitle)
     return build_binary_viewer(summary)

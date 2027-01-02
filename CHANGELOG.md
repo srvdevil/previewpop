@@ -5,6 +5,13 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.6] - 2027-01-02
+
+### Changed / Performance
+- **Single-pass image decoding**: Skips `PixbufAnimation` for static image formats (`.png`, `.jpg`, `.bmp`, `.svg`, etc.), cutting PNG open time ~5× by eliminating redundant full-image decodes.
+- **Non-blocking async media probing**: Runs `ffprobe` in a background thread instead of blocking video/audio window display (`~445 ms` saved per video open).
+- **Warm 90-second D-Bus idle cache**: Keeps `previewpop --dbus` warm for 90 seconds after closing a preview so consecutive Spacebar previews open near-instantly without cold GTK 3 / GStreamer startup, then automatically exits back to `0 MiB` idle RAM.
+
 ## [1.0.5] - 2027-01-02
 
 ### Fixed

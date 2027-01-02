@@ -97,15 +97,36 @@ def run_dbus_service(theme: str) -> int:
 
     win_ref: list[PreviewWindow | None] = [None]
     reg_id: list[int] = [0]
+    idle_exit_id: list[int | None] = [None]
+    idle_ttl_seconds = 90
+
+    def cancel_idle_exit() -> None:
+        if idle_exit_id[0] is not None:
+            GLib.source_remove(idle_exit_id[0])
+            idle_exit_id[0] = None
+
+    def schedule_idle_exit() -> None:
+        cancel_idle_exit()
+
+        def on_idle_timeout() -> bool:
+            idle_exit_id[0] = None
+            if win_ref[0] is None or not win_ref[0].get_visible():
+                Gtk.main_quit()
+            return False
+
+        idle_exit_id[0] = GLib.timeout_add_seconds(idle_ttl_seconds, on_idle_timeout)
 
     def stop_app() -> None:
+        cancel_idle_exit()
         if win_ref[0] is not None and win_ref[0].get_visible():
             win_ref[0].close_preview()
         Gtk.main_quit()
 
     def ensure_window() -> PreviewWindow:
         if win_ref[0] is None:
-            win_ref[0] = PreviewWindow(theme_pref=theme, on_closed=Gtk.main_quit)
+            # Stay warm for 90s after closing so consecutive Spacebar previews open
+            # instantly without cold GTK/GStreamer startup, then exit back to 0 MiB RAM.
+            win_ref[0] = PreviewWindow(theme_pref=theme, on_closed=schedule_idle_exit)
         return win_ref[0]
 
     def on_method_call(_conn, _sender, _path, _iface, method, params, invocation) -> None:
@@ -128,6 +149,7 @@ def run_dbus_service(theme: str) -> int:
 
             def handle() -> bool:
                 try:
+                    cancel_idle_exit()
                     win = ensure_window()
                     if close_if_shown and win.get_visible() and win.current_path == path:
                         win.close_preview()
