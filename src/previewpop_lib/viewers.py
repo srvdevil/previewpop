@@ -83,7 +83,7 @@ def _fit_size(w: int, h: int, max_w: int, max_h: int) -> tuple[int, int]:
     return max(1, int(w * scale)), max(1, int(h * scale))
 
 
-def build_image_viewer(summary: FileSummary) -> ViewerResult:
+def build_image_viewer(summary: FileSummary, on_subtitle: Callable[[str], None] | None = None) -> ViewerResult:
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
     img_widget = Gtk.Image()
     img_widget.set_halign(Gtk.Align.CENTER)
@@ -91,32 +91,12 @@ def build_image_viewer(summary: FileSummary) -> ViewerResult:
     sc = _scrolled(img_widget)
     box.pack_start(sc, True, True, 0)
 
-    state: dict[str, object] = {"pixbuf": None, "zoom": 1.0, "fit": True, "anim": False}
-
-    try:
-        if summary.ext in (".gif", ".webp", ".avif"):
-            anim = GdkPixbuf.PixbufAnimation.new_from_file(summary.path)
-            if not anim.is_static_image():
-                state["anim"] = True
-                pb = anim.get_static_image()
-                state["pixbuf"] = pb
-                img_widget.set_from_animation(anim)
-                subtitle = f"{pb.get_width()}×{pb.get_height()} · Animated · {human_size(summary.size)}"
-            else:
-                pb = anim.get_static_image()
-                pb = pb.apply_embedded_orientation() or pb
-                state["pixbuf"] = pb
-                subtitle = f"{pb.get_width()}×{pb.get_height()} · {summary.ext.lstrip('.').upper() or 'Image'} · {human_size(summary.size)}"
-        else:
-            pb = GdkPixbuf.Pixbuf.new_from_file(summary.path)
-            pb = pb.apply_embedded_orientation() or pb
-            state["pixbuf"] = pb
-            subtitle = f"{pb.get_width()}×{pb.get_height()} · {summary.ext.lstrip('.').upper() or 'Image'} · {human_size(summary.size)}"
-    except (GLib.Error, OSError, ValueError) as exc:
-        return build_error_viewer(summary, f"Could not render image: {exc}")
+    state: dict[str, object] = {"pixbuf": None, "zoom": 1.0, "fit": True, "anim": False, "alive": True}
+    ext_lbl = summary.ext.lstrip(".").upper() or "Image"
+    initial_sub = f"{ext_lbl} · {human_size(summary.size)}"
 
     def render_scaled() -> None:
-        if state["anim"] or state["pixbuf"] is None:
+        if not state["alive"] or state["anim"] or state["pixbuf"] is None:
             return
         pb: GdkPixbuf.Pixbuf = state["pixbuf"]  # type: ignore[assignment]
         w, h = pb.get_width(), pb.get_height()
@@ -133,6 +113,58 @@ def build_image_viewer(summary: FileSummary) -> ViewerResult:
         else:
             scaled = pb.scale_simple(tw, th, GdkPixbuf.InterpType.BILINEAR)
             img_widget.set_from_pixbuf(scaled)
+
+    def load_worker() -> None:
+        try:
+            if summary.ext in (".gif", ".webp", ".avif"):
+                anim = GdkPixbuf.PixbufAnimation.new_from_file(summary.path)
+                if not state["alive"]:
+                    return
+                if not anim.is_static_image():
+                    pb = anim.get_static_image()
+                    sub = f"{pb.get_width()}×{pb.get_height()} · Animated · {human_size(summary.size)}"
+
+                    def apply_anim() -> bool:
+                        if not state["alive"]:
+                            return False
+                        state["anim"] = True
+                        state["pixbuf"] = pb
+                        img_widget.set_from_animation(anim)
+                        if on_subtitle is not None:
+                            on_subtitle(sub)
+                        return False
+
+                    GLib.idle_add(apply_anim)
+                    return
+                pb = anim.get_static_image()
+            else:
+                pb = GdkPixbuf.Pixbuf.new_from_file(summary.path)
+            if not state["alive"]:
+                return
+            pb = pb.apply_embedded_orientation() or pb
+            sub = f"{pb.get_width()}×{pb.get_height()} · {ext_lbl} · {human_size(summary.size)}"
+
+            def apply_static() -> bool:
+                if not state["alive"]:
+                    return False
+                state["pixbuf"] = pb
+                if on_subtitle is not None:
+                    on_subtitle(sub)
+                render_scaled()
+                return False
+
+            GLib.idle_add(apply_static)
+        except (GLib.Error, OSError, ValueError) as exc:
+            err_msg = f"Could not render image: {exc}"
+
+            def apply_err() -> bool:
+                if not state["alive"]:
+                    return False
+                if on_subtitle is not None:
+                    on_subtitle(err_msg)
+                return False
+
+            GLib.idle_add(apply_err)
 
     def on_zoom(delta: float | None) -> None:
         if state["anim"] or state["pixbuf"] is None:
@@ -158,15 +190,18 @@ def build_image_viewer(summary: FileSummary) -> ViewerResult:
             return "Image copied to clipboard"
         return None
 
-    if not state["anim"]:
-        GLib.idle_add(lambda: (render_scaled(), False)[1])
+    def cleanup() -> None:
+        state["alive"] = False
+
+    threading.Thread(target=load_worker, daemon=True).start()
 
     return ViewerResult(
         widget=box,
-        subtitle=subtitle,
+        subtitle=initial_sub,
         copy_fn=on_copy,
-        zoom_fn=None if state["anim"] else on_zoom,
-        supports_zoom=not bool(state["anim"]),
+        zoom_fn=on_zoom,
+        cleanup_fns=[cleanup],
+        supports_zoom=summary.ext not in (".gif",),
     )
 
 
@@ -930,7 +965,7 @@ def build_error_viewer(summary: FileSummary, message: str) -> ViewerResult:
 
 def build_viewer(summary: FileSummary, dark_mode: bool, on_subtitle: Callable[[str], None]) -> ViewerResult:
     if summary.kind == "image":
-        return build_image_viewer(summary)
+        return build_image_viewer(summary, on_subtitle)
     if summary.kind == "pdf":
         return build_pdf_viewer(summary, on_subtitle)
     if summary.kind == "markdown":
