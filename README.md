@@ -8,7 +8,7 @@
 
 ![PreviewPop previewing a Markdown file](docs/screenshot.png)
 
-- **Native Spacebar preview in Nemo.** Uses a user-local `org.nemo.Preview` D-Bus service override — zero `sudo` required, `nemo-preview` stays untouched, and uninstalling restores it immediately.
+- **Instant Spacebar preview across all monitors & Nemo views:** Uses a user-local `org.nemo.Preview` D-Bus service override (zero `sudo`, `nemo-preview` untouched), opens directly over Nemo on the active monitor (`WM_TRANSIENT_FOR`), and resolves `file://`, `recent:///`, `trash:///`, `x-nemo-desktop:///`, `mtp://`, `smb://`, and `sftp://` URIs.
 - **Rich native format support:**
   - **Images** (PNG, JPEG, WebP, SVG, BMP, TIFF, animated GIFs) with EXIF auto-orientation and smooth zoom (`+` / `-` / `0`).
   - **PDFs** rendered asynchronously page-by-page (`PgUp` / `PgDn`, zoom) via `pdftoppm`.
@@ -19,7 +19,7 @@
   - **Audio & Video** GPU-accelerated inline playback (`glsinkbin`/`gtkglsink` + `pulsesink` + `ffprobe`) with video auto-play, seek bar, <kbd>Space</kbd> pause/resume, and <kbd>M</kbd> mute toggle.
   - **Folders & binary files** with clean item/metadata summaries.
 - **Quick actions:** Copy image/text/selection (<kbd>Ctrl</kbd>+<kbd>C</kbd>), open in default app (<kbd>Enter</kbd>), browse sibling files in the same folder (<kbd>←</kbd> / <kbd>→</kbd>), toggle fullscreen (<kbd>F</kbd>), and one-click **Share** via [SharePop](https://github.com/srvdevil/sharepop) (<kbd>Ctrl</kbd>+<kbd>S</kbd>).
-- **Zero idle RAM.** Activates on demand and exits cleanly when closed. No Electron, no webview, no telemetry.
+- **Instant open, lightweight footprint:** Stays pre-warmed in the background (`0%` idle CPU, ~69 MiB RSS) so even your first Spacebar press opens in ~25 ms — or pass `--oneshot` for strict `0 MiB` idle RAM. No Electron, no webview, no telemetry.
 - **Light & dark themes.** Automatically follows your system GTK theme (or override with `--theme dark|light`).
 
 ## Requirements
@@ -47,10 +47,10 @@ Want to try it via right-click (`Quick Preview`) and CLI first without overridin
 
 ### Debian, Ubuntu, Linux Mint (`.deb`)
 
-Download `previewpop_1.0.3_all.deb` from the [Releases](../../releases/latest) page, then:
+Download `previewpop_1.0.7_all.deb` from the [Releases](../../releases/latest) page, then:
 
 ```bash
-sudo apt install ./previewpop_1.0.3_all.deb
+sudo apt install ./previewpop_1.0.7_all.deb
 ```
 
 ## Usage
