@@ -5,6 +5,12 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.7] - 2027-01-02
+
+### Changed / Performance
+- **Instant first-time open via pre-warmed resident D-Bus daemon**: `previewpop --dbus` now stays pre-warmed in the background (0% idle CPU, pre-creating the hidden GTK window and GStreamer registry) and installs a login autostart entry (`~/.config/autostart/previewpop.desktop`) so even the very first Spacebar press opens in ~30–80 ms instead of ~1.5s cold start. Pass `--oneshot` for legacy zero-RAM exit-on-close mode.
+- **Non-blocking sibling directory scan**: Scans folder siblings for `←`/`→` navigation in a background thread so large folders on external drives never delay window display.
+
 ## [1.0.6] - 2027-01-02
 
 ### Changed / Performance

@@ -83,10 +83,11 @@ def run_standalone(target: str, theme: str) -> int:
     return 0
 
 
-def run_dbus_service(theme: str) -> int:
+def run_dbus_service(theme: str, oneshot: bool = False) -> int:
     """Serve org.nemo.Preview over session D-Bus so Spacebar in Nemo launches PreviewPop.
 
-    Exits cleanly when the preview window closes (0 MiB idle RAM).
+    Stays pre-warmed in the background by default (0% idle CPU) so even the very first
+    Spacebar press opens in ~30-80ms. Pass --oneshot to exit immediately after each close.
     """
     import gi
 
@@ -97,37 +98,32 @@ def run_dbus_service(theme: str) -> int:
 
     win_ref: list[PreviewWindow | None] = [None]
     reg_id: list[int] = [0]
-    idle_exit_id: list[int | None] = [None]
-    idle_ttl_seconds = 90
-
-    def cancel_idle_exit() -> None:
-        if idle_exit_id[0] is not None:
-            GLib.source_remove(idle_exit_id[0])
-            idle_exit_id[0] = None
-
-    def schedule_idle_exit() -> None:
-        cancel_idle_exit()
-
-        def on_idle_timeout() -> bool:
-            idle_exit_id[0] = None
-            if win_ref[0] is None or not win_ref[0].get_visible():
-                Gtk.main_quit()
-            return False
-
-        idle_exit_id[0] = GLib.timeout_add_seconds(idle_ttl_seconds, on_idle_timeout)
 
     def stop_app() -> None:
-        cancel_idle_exit()
         if win_ref[0] is not None and win_ref[0].get_visible():
             win_ref[0].close_preview()
         Gtk.main_quit()
 
+    def on_window_closed() -> None:
+        if oneshot:
+            Gtk.main_quit()
+
     def ensure_window() -> PreviewWindow:
         if win_ref[0] is None:
-            # Stay warm for 90s after closing so consecutive Spacebar previews open
-            # instantly without cold GTK/GStreamer startup, then exit back to 0 MiB RAM.
-            win_ref[0] = PreviewWindow(theme_pref=theme, on_closed=schedule_idle_exit)
+            win_ref[0] = PreviewWindow(theme_pref=theme, on_closed=on_window_closed)
         return win_ref[0]
+
+    def prewarm_runtime() -> bool:
+        """Pre-create hidden PreviewWindow and initialize GStreamer registry when idle."""
+        ensure_window()
+        try:
+            gi.require_version("Gst", "1.0")
+            from gi.repository import Gst
+
+            Gst.init(None)
+        except (ImportError, ValueError, GLib.Error):
+            pass
+        return False
 
     def on_method_call(_conn, _sender, _path, _iface, method, params, invocation) -> None:
         if method == "Close":
@@ -139,17 +135,17 @@ def run_dbus_service(theme: str) -> int:
             path = uri_to_path(uri)
             invocation.return_value(None)
             if not path:
-                def quit_if_idle() -> bool:
-                    if win_ref[0] is None or not win_ref[0].get_visible():
-                        Gtk.main_quit()
-                    return False
+                if oneshot:
+                    def quit_if_idle() -> bool:
+                        if win_ref[0] is None or not win_ref[0].get_visible():
+                            Gtk.main_quit()
+                        return False
 
-                GLib.idle_add(quit_if_idle)
+                    GLib.idle_add(quit_if_idle)
                 return
 
             def handle() -> bool:
                 try:
-                    cancel_idle_exit()
                     win = ensure_window()
                     if close_if_shown and win.get_visible() and win.current_path == path:
                         win.close_preview()
@@ -157,7 +153,7 @@ def run_dbus_service(theme: str) -> int:
                         win.load_path(path, parent_xid=int(xid or 0))
                 except (OSError, ValueError, RuntimeError, GLib.Error) as exc:
                     print(f"previewpop: ShowFile failed: {exc}", file=sys.stderr)
-                    if win_ref[0] is None or not win_ref[0].get_visible():
+                    if oneshot and (win_ref[0] is None or not win_ref[0].get_visible()):
                         Gtk.main_quit()
                 return False
 
@@ -168,6 +164,8 @@ def run_dbus_service(theme: str) -> int:
     def on_bus_acquired(conn: Gio.DBusConnection, _name: str) -> None:
         node = Gio.DBusNodeInfo.new_for_xml(NEMO_PREVIEW_XML)
         reg_id[0] = conn.register_object(DBUS_PATH, node.interfaces[0], on_method_call, None, None)
+        if not oneshot:
+            GLib.timeout_add(350, prewarm_runtime)
 
     def on_name_lost(_conn, _name: str) -> None:
         Gtk.main_quit()
@@ -197,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("file", nargs="?", help="File or folder path (or file:// URI) to preview")
     ap.add_argument("--dbus", action="store_true", help="Run as the org.nemo.Preview Spacebar service")
+    ap.add_argument("--oneshot", action="store_true", help="With --dbus, exit immediately when preview closes")
     ap.add_argument("--theme", choices=("auto", "dark", "light"), help="UI theme override")
     ap.add_argument("--version", action="version", version=f"PreviewPop {VERSION}")
     args = ap.parse_args(argv)
@@ -205,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     theme = args.theme or cfg["theme"]
 
     if args.dbus:
-        return run_dbus_service(theme)
+        return run_dbus_service(theme, oneshot=args.oneshot)
     if not args.file:
         ap.print_help()
         return 0

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from collections.abc import Callable
 
 import gi
@@ -150,6 +151,7 @@ class PreviewWindow(Gtk.Window):
         self.current_viewer: ViewerResult | None = None
         self.siblings: list[str] = []
         self.sibling_idx = 0
+        self._sibling_gen = 0
         self.is_maximized_state = False
         self._toast_id: int | None = None
         self._has_sharepop = shutil.which("sharepop") is not None
@@ -326,11 +328,31 @@ class PreviewWindow(Gtk.Window):
             self.content_box.remove(child)
 
         if refresh_siblings:
-            self.siblings = list_sibling_files(abs_path)
-            try:
-                self.sibling_idx = self.siblings.index(abs_path)
-            except ValueError:
-                self.sibling_idx = 0
+            self.siblings = [abs_path]
+            self.sibling_idx = 0
+            self._sibling_gen += 1
+            gen = self._sibling_gen
+
+            def scan_siblings() -> None:
+                found = list_sibling_files(abs_path)
+                try:
+                    idx = found.index(abs_path)
+                except ValueError:
+                    idx = 0
+
+                def apply_siblings() -> bool:
+                    if self._sibling_gen != gen or self.current_path != abs_path:
+                        return False
+                    self.siblings = found
+                    self.sibling_idx = idx
+                    has_nav_now = len(self.siblings) > 1
+                    self.prev_btn.set_sensitive(has_nav_now)
+                    self.next_btn.set_sensitive(has_nav_now)
+                    return False
+
+                GLib.idle_add(apply_siblings)
+
+            threading.Thread(target=scan_siblings, daemon=True).start()
 
         self.current_path = abs_path
         self.set_title(f"{os.path.basename(abs_path)} — PreviewPop")

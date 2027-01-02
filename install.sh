@@ -9,10 +9,12 @@ cd "$(dirname "$(readlink -f "$0")")"
 BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"
 LIB="${XDG_LIB_HOME:-$HOME/.local/lib}/previewpop"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 APPS="$DATA/applications"
 ICONS="$DATA/icons/hicolor/scalable/apps"
 NEMO="$DATA/nemo/actions"
 DBUS_DIR="$DATA/dbus-1/services"
+AUTOSTART="$CONFIG/autostart"
 
 NO_DEPS=0
 NO_SPACEBAR=0
@@ -57,10 +59,24 @@ sed "s|^Exec=previewpop|Exec=$BIN/previewpop|" data/previewpop.desktop > "$APPS/
 sed "s|^Exec=previewpop|Exec=$BIN/previewpop|" data/previewpop.nemo_action > "$NEMO/previewpop.nemo_action"
 
 if [ "$NO_SPACEBAR" -eq 0 ]; then
-  mkdir -p "$DBUS_DIR"
+  mkdir -p "$DBUS_DIR" "$AUTOSTART"
   sed "s|@EXEC@|$BIN/previewpop|" data/org.nemo.Preview.service.in > "$DBUS_DIR/org.nemo.Preview.service"
-  # Stop any idle nemo-preview instance so D-Bus activates PreviewPop on the next Spacebar press.
+  cat > "$AUTOSTART/previewpop.desktop" <<AUTO
+[Desktop Entry]
+Type=Application
+Name=PreviewPop
+Comment=Pre-warmed macOS Quick Look Spacebar preview service for Nemo
+Exec=$BIN/previewpop --dbus
+Icon=previewpop
+Terminal=false
+X-GNOME-Autostart-enabled=true
+AUTO
+  # Stop any idle nemo-preview or older previewpop instance so the new version takes over immediately.
   pkill -x nemo-preview >/dev/null 2>&1 || true
+  pkill -f "previewpop --dbus" >/dev/null 2>&1 || true
+  if [ -n "${DISPLAY:-}" ] && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    nohup "$BIN/previewpop" --dbus >/dev/null 2>&1 &
+  fi
 fi
 
 gtk-update-icon-cache -q "${ICONS%/scalable/apps}" 2>/dev/null || true
