@@ -70,8 +70,47 @@ class FileSummary:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+GVFS_SCHEMES = {
+    "recent",
+    "trash",
+    "x-nemo-desktop",
+    "smb",
+    "sftp",
+    "mtp",
+    "gphoto2",
+    "dav",
+    "davs",
+    "afc",
+    "google-drive",
+}
+
+
+def _resolve_gvfs_uri(uri: str) -> str | None:
+    """Resolve Nemo/GVfs URIs (recent:///, trash:///, x-nemo-desktop:///, mtp://, smb://) to a local path."""
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError:
+        return None
+    try:
+        gf = Gio.File.new_for_uri(uri)
+        local = gf.get_path()
+        if local:
+            return os.path.abspath(local)
+        info = gf.query_info("standard::target-uri", Gio.FileQueryInfoFlags.NONE, None)
+        target = info.get_attribute_string("standard::target-uri") if info is not None else None
+        if target:
+            t_local = Gio.File.new_for_uri(target).get_path()
+            if t_local:
+                return os.path.abspath(t_local)
+            if target.startswith("file://"):
+                return uri_to_path(target)
+    except (GLib.Error, OSError, ValueError):
+        return None
+    return None
+
+
 def uri_to_path(uri_or_path: str) -> str | None:
-    """Resolve a file:// URI or local filesystem path to an absolute local path."""
+    """Resolve a file:// URI, Nemo/GVfs URI, or local filesystem path to an absolute local path."""
     if not uri_or_path:
         return None
     s = uri_or_path.strip()
@@ -83,6 +122,9 @@ def uri_to_path(uri_or_path: str) -> str | None:
             return None
         return os.path.abspath(unquote(parsed.path))
     if "://" in s:
+        scheme = urlparse(s).scheme.lower()
+        if scheme in GVFS_SCHEMES:
+            return _resolve_gvfs_uri(s)
         return None
     return os.path.abspath(os.path.expanduser(s))
 

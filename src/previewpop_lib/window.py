@@ -304,7 +304,8 @@ class PreviewWindow(Gtk.Window):
         for zb in (self.zoom_out_btn, self.zoom_fit_btn, self.zoom_in_btn):
             zb.set_visible(viewer.supports_zoom)
         self.share_btn.set_visible(can_share)
-        self.present()
+        self.deiconify()
+        self.present_with_time(Gdk.CURRENT_TIME)
         if viewer.on_attach_fn is not None:
             viewer.on_attach_fn()
 

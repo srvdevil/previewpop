@@ -118,14 +118,25 @@ def run_dbus_service(theme: str) -> int:
             path = uri_to_path(uri)
             invocation.return_value(None)
             if not path:
+                def quit_if_idle() -> bool:
+                    if win_ref[0] is None or not win_ref[0].get_visible():
+                        Gtk.main_quit()
+                    return False
+
+                GLib.idle_add(quit_if_idle)
                 return
 
             def handle() -> bool:
-                win = ensure_window()
-                if close_if_shown and win.get_visible() and win.current_path == path:
-                    win.close_preview()
-                else:
-                    win.load_path(path)
+                try:
+                    win = ensure_window()
+                    if close_if_shown and win.get_visible() and win.current_path == path:
+                        win.close_preview()
+                    else:
+                        win.load_path(path)
+                except (OSError, ValueError, RuntimeError, GLib.Error) as exc:
+                    print(f"previewpop: ShowFile failed: {exc}", file=sys.stderr)
+                    if win_ref[0] is None or not win_ref[0].get_visible():
+                        Gtk.main_quit()
                 return False
 
             GLib.idle_add(handle)

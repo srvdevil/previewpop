@@ -5,6 +5,13 @@ All notable changes to PreviewPop will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2027-01-02
+
+### Fixed
+- **Nemo Recent, Trash, Desktop & GVfs previews**: Resolved `recent:///`, `trash:///`, `x-nemo-desktop:///`, `mtp://`, `smb://`, and `sftp://` URIs via `Gio.File` (`get_path()` / `standard::target-uri`) so pressing Space works across all Nemo views, not only `file://` folders.
+- **No hung background D-Bus daemon**: If `ShowFile` receives an unresolvable virtual URI (e.g. `computer:///`), `previewpop --dbus` now exits cleanly when no window is open instead of staying resident indefinitely.
+- **Window focus raising**: Uses `deiconify()` + `present_with_time(Gdk.CURRENT_TIME)` so Cinnamon never buries PreviewPop behind Nemo.
+
 ## [1.0.3] - 2026-12-27
 
 ### Fixed

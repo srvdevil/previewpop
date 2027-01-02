@@ -39,6 +39,8 @@ class InspectFileTests(unittest.TestCase):
         return path
 
     def test_uri_to_path(self) -> None:
+        from unittest import mock
+
         p = self._write("hello world.txt", "hi")
         self.assertEqual(insp.uri_to_path("file://" + p.replace(" ", "%20")), p)
         self.assertEqual(insp.uri_to_path("file://localhost" + p.replace(" ", "%20")), p)
@@ -46,6 +48,17 @@ class InspectFileTests(unittest.TestCase):
         self.assertIsNone(insp.uri_to_path("https://example.com/file.png"))
         self.assertIsNone(insp.uri_to_path("file://remote-host/etc/passwd"))
         self.assertIsNone(insp.uri_to_path(""))
+
+        # GVfs / Nemo virtual URIs (recent:///, trash:///, x-nemo-desktop:///) resolve safely
+        with mock.patch.object(insp, "_resolve_gvfs_uri", return_value=p) as m_gvfs:
+            self.assertEqual(insp.uri_to_path("recent:///abc123"), p)
+            self.assertEqual(insp.uri_to_path("trash:///deleted.txt"), p)
+            self.assertEqual(insp.uri_to_path("x-nemo-desktop:///note.md"), p)
+            self.assertEqual(m_gvfs.call_count, 3)
+        # Non-GVfs web URIs never invoke GVfs resolver
+        with mock.patch.object(insp, "_resolve_gvfs_uri") as m_gvfs2:
+            self.assertIsNone(insp.uri_to_path("https://example.com/a.png"))
+            m_gvfs2.assert_not_called()
 
     def test_classify_common_types(self) -> None:
         self.assertEqual(insp.classify_file(self._write("a.py", "print(1)\n")).kind, "code")
